@@ -7,24 +7,44 @@ It follows the Power Automate cloud flow steps in Microsoft's tutorial
 
 | | |
 |---|---|
-| Solution | `CopilotCreditReport` (Copilot Credit Report) 1.0.0.0 |
+| Solution | `CopilotCreditReport` (Copilot Credit Report) 1.0.0.1 |
 | Publisher | `kolarep` (prefix `kolarep`) |
 | Flow | Weekly Copilot Credit report: every Monday 08:00 India Standard Time |
 
 ## What the flow does
 
-1. **Submit**: *Generate Licensing Report* (`FeatureDetailsPerResource`, `Summary`, JSON) for the last *N* complete UTC days.
-2. **Poll**: *Get Licensing Report Operation Status* in a Do until loop, waiting the service's `Retry-After` between polls.
-3. **Check**: stops the run as Failed unless the status is `Succeeded` and a file name is returned.
-4. **Download**: *Download Licensing Report File*, then Parse JSON with the full report schema.
-5. **Act**: Select → Filter rows where BilledCredits + NonBilledCredits > threshold → HTML table → email.
+1. **Submit**: *Generate Licensing Report* (`FeatureDetailsPerResource`, `Summary`) for the last *N* complete UTC days.
+   No `format` is sent, so the connector returns its default CSV. The JSON format isn't available in every tenant yet;
+   sending it there fails the save with `WorkflowOperationParametersExtraParameter`.
+2. **Existing report**: if `Location` already points at a finished file (`/files/...`), polling is skipped.
+3. **Poll**: *Get Licensing Report Operation Status* in a Do until loop, waiting the service's `Retry-After` between polls.
+4. **Check**: stops the run as Failed unless the status is `Succeeded` and a file name is returned.
+5. **Download**: *Download Licensing Report File*. The body arrives either as plain text or as base64 `$content`; both are handled.
+6. **CSV → JSON**: standard actions turn the CSV into the same JSON array the JSON format would return (see below).
+7. **Act**: Parse JSON → Select → Filter rows where BilledCredits + NonBilledCredits > threshold → HTML table → email.
+
+### How the CSV is converted (no premium connectors, no loops)
+
+| Action | What it does |
+|---|---|
+| `CSV_normalized` | Removes a byte-order mark and turns CRLF/CR line endings into LF |
+| `CSV_segments` | Splits the whole text on `"`. Odd-numbered segments are inside quotes |
+| `Protect_quoted_values` | Inside quotes, swaps commas and line breaks for placeholders; marks escaped `""` quotes |
+| `CSV_lines` | Splits into lines and drops blank lines |
+| `CSV_matrix` | Escapes `\` and tabs, rewrites separators, and parses the result as a JSON array of arrays |
+| `Header_index` | Maps each header name to its column position |
+| `Check_CSV_columns` | Stops the run with the columns found if `BilledCredits` or `NonBilledCredits` is missing |
+| `CSV_rows_as_JSON` | Builds one object per row with the 18 report properties (a missing column → empty value; credits → numbers) |
+
+The connector's CSV headers are the same case-sensitive names as the JSON properties (`ResourceName`, `BilledCredits`, ...),
+so Parse JSON and everything after it is unchanged from the JSON version. A line break inside a quoted value becomes a space.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `solution/CopilotCreditReport_1_0_0_0.zip` | Unmanaged export: import into a dev environment where you want to keep editing |
-| `solution/CopilotCreditReport_1_0_0_0_managed.zip` | Managed export: import into test or production |
+| `solution/CopilotCreditReport_1_0_0_1.zip` | Unmanaged export: import into a dev environment where you want to keep editing |
+| `solution/CopilotCreditReport_1_0_0_1_managed.zip` | Managed export: import into test or production |
 | `src/CopilotCreditReport/` | The unmanaged zip unpacked, for reading and diffs (not used for import) |
 | `deploymentSettings.json` | Template for environment variable values and connections (for `pac solution import --settings-file`) |
 
@@ -67,7 +87,7 @@ and column mapping depend on the `FeatureDetailsPerResource` / `Summary` report.
 ```powershell
 pac auth create --environment "<target environment URL>"
 # Fill ConnectionId values and Report Recipients in deploymentSettings.json first
-pac solution import --path .\solution\CopilotCreditReport_1_0_0_0_managed.zip --settings-file .\deploymentSettings.json --activate-plugins
+pac solution import --path .\solution\CopilotCreditReport_1_0_0_1_managed.zip --settings-file .\deploymentSettings.json --activate-plugins
 ```
 
 ## Troubleshooting
@@ -75,6 +95,7 @@ pac solution import --path .\solution\CopilotCreditReport_1_0_0_0_managed.zip --
 | Symptom | Fix |
 |---|---|
 | Flow can't be turned on: `ApiPolicyApiGroupViolation` | A data policy blocks Power Platform for Admins V2. Allow it in the Power Platform admin center |
-| Parse report JSON gets `$content-type` / `$content` | Set its Content to `json(base64ToString(body('Download_Licensing_Report_File')?['$content']))` |
-| Parse report JSON fails on CSV text | The connector is returning CSV, which means JSON format isn't available in that region yet |
+| Save fails with `WorkflowOperationParametersExtraParameter` | The connector in that environment lacks a parameter the flow sends. Version 1.0.0.1 no longer sends `format` |
+| Run fails at `Terminate_unexpected_CSV` | The download wasn't the expected CSV. The error message lists the columns found and the first 300 characters |
+| Run fails at `CSV_rows_as_JSON` with a float error | A credit value is blank or not a number in that row. This fails on purpose rather than counting it as zero |
 | `429` on Generate Licensing Report | Wait the `Retry-After` interval before running again; don't resubmit in a loop |
