@@ -45,7 +45,7 @@
                     "type": "Float",
                     "metadata": {
                         "schemaName": "kolarep_CreditThreshold",
-                        "description": "Per-row credit threshold"
+                        "description": "Credit threshold, applied per agent or per row (see Alert Level)"
                     }
                 },
                 "Report Lookback Days (kolarep_ReportLookbackDays)": {
@@ -54,6 +54,14 @@
                     "metadata": {
                         "schemaName": "kolarep_ReportLookbackDays",
                         "description": "Days to report on (1-30)"
+                    }
+                },
+                "Alert Level (kolarep_AlertLevel)": {
+                    "defaultValue": "Agent",
+                    "type": "String",
+                    "metadata": {
+                        "schemaName": "kolarep_AlertLevel",
+                        "description": "Agent (default) or Row"
                     }
                 }
             },
@@ -494,76 +502,318 @@
                                     "inputs": {
                                         "from": "@body('Parse_report_JSON')",
                                         "select": {
+                                            "Agent key": "@concat(coalesce(item()?['ResourceID'],''),'|',coalesce(item()?['EnvironmentID'],''))",
                                             "Agent": "@if(empty(item()?['ResourceName']),coalesce(item()?['ResourceID'],''),item()?['ResourceName'])",
                                             "Agent ID": "@coalesce(item()?['ResourceID'],'')",
                                             "Environment": "@if(empty(item()?['EnvironmentName']),coalesce(item()?['EnvironmentID'],''),item()?['EnvironmentName'])",
                                             "Feature": "@coalesce(item()?['Feature'],'')",
+                                            "Channel": "@coalesce(item()?['Channel'],'')",
+                                            "Model": "@coalesce(item()?['LLMModel'],'')",
                                             "Total credits": "@add(item()?['BilledCredits'],item()?['NonBilledCredits'])"
                                         }
                                     }
                                 },
-                                "High_usage_rows": {
-                                    "type": "Query",
-                                    "runAfter": {
-                                        "Report_rows": [
-                                            "Succeeded"
-                                        ]
-                                    },
-                                    "inputs": {
-                                        "from": "@body('Report_rows')",
-                                        "where": "@greater(item()?['Total credits'], variables('CreditThreshold'))"
-                                    }
-                                },
-                                "Any_high_usage": {
+                                "Alert_by_row": {
                                     "type": "If",
                                     "runAfter": {
-                                        "High_usage_rows": [
+                                        "Report_rows": [
                                             "Succeeded"
                                         ]
                                     },
                                     "expression": {
                                         "and": [
                                             {
-                                                "greater": [
-                                                    "@length(body('High_usage_rows'))",
-                                                    0
+                                                "equals": [
+                                                    "@toLower(trim(string(parameters('Alert Level (kolarep_AlertLevel)'))))",
+                                                    "row"
                                                 ]
                                             }
                                         ]
                                     },
                                     "actions": {
-                                        "Create_HTML_table": {
-                                            "type": "Table",
+                                        "High_usage_rows": {
+                                            "type": "Query",
                                             "runAfter": {},
                                             "inputs": {
-                                                "from": "@body('High_usage_rows')",
-                                                "format": "HTML"
+                                                "from": "@body('Report_rows')",
+                                                "where": "@greater(item()?['Total credits'],variables('CreditThreshold'))"
                                             }
                                         },
-                                        "Send_an_email_(V2)": {
-                                            "type": "OpenApiConnection",
+                                        "Any_high_usage_row": {
+                                            "type": "If",
                                             "runAfter": {
-                                                "Create_HTML_table": [
+                                                "High_usage_rows": [
                                                     "Succeeded"
                                                 ]
                                             },
-                                            "inputs": {
-                                                "host": {
-                                                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
-                                                    "connectionName": "shared_office365",
-                                                    "operationId": "SendEmailV2"
+                                            "expression": {
+                                                "and": [
+                                                    {
+                                                        "greater": [
+                                                            "@length(body('High_usage_rows'))",
+                                                            0
+                                                        ]
+                                                    }
+                                                ]
+                                            },
+                                            "actions": {
+                                                "Row_display": {
+                                                    "type": "Select",
+                                                    "runAfter": {},
+                                                    "inputs": {
+                                                        "from": "@reverse(sort(body('High_usage_rows'),'Total credits'))",
+                                                        "select": {
+                                                            "Agent": "@item()?['Agent']",
+                                                            "Agent ID": "@item()?['Agent ID']",
+                                                            "Environment": "@item()?['Environment']",
+                                                            "Feature": "@item()?['Feature']",
+                                                            "Channel": "@item()?['Channel']",
+                                                            "Model": "@item()?['Model']",
+                                                            "Total credits": "@formatNumber(item()?['Total credits'],'#,##0.##')"
+                                                        }
+                                                    }
                                                 },
-                                                "parameters": {
-                                                    "emailMessage/To": "@parameters('Report Recipients (kolarep_ReportRecipients)')",
-                                                    "emailMessage/Subject": "Copilot Credit report: agents over @{variables('CreditThreshold')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
-                                                    "emailMessage/Body": "<p>These report rows exceeded @{variables('CreditThreshold')} Copilot Credits between @{variables('StartDate')} and @{variables('EndDate')} (UTC):</p>@{body('Create_HTML_table')}",
-                                                    "emailMessage/Importance": "Normal"
+                                                "Create_row_table": {
+                                                    "type": "Table",
+                                                    "runAfter": {
+                                                        "Row_display": [
+                                                            "Succeeded"
+                                                        ]
+                                                    },
+                                                    "inputs": {
+                                                        "from": "@body('Row_display')",
+                                                        "format": "HTML"
+                                                    }
+                                                },
+                                                "Send_row_email": {
+                                                    "type": "OpenApiConnection",
+                                                    "runAfter": {
+                                                        "Create_row_table": [
+                                                            "Succeeded"
+                                                        ]
+                                                    },
+                                                    "inputs": {
+                                                        "host": {
+                                                            "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+                                                            "connectionName": "shared_office365",
+                                                            "operationId": "SendEmailV2"
+                                                        },
+                                                        "parameters": {
+                                                            "emailMessage/To": "@parameters('Report Recipients (kolarep_ReportRecipients)')",
+                                                            "emailMessage/Subject": "Copilot Credit report: @{length(body('High_usage_rows'))} report rows over @{variables('CreditThreshold')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
+                                                            "emailMessage/Body": "<p>These report rows each exceeded @{variables('CreditThreshold')} Copilot Credits from @{variables('StartDate')} to @{variables('EndDate')} (UTC), largest first:</p>@{body('Create_row_table')}",
+                                                            "emailMessage/Importance": "Normal"
+                                                        }
+                                                    }
                                                 }
+                                            },
+                                            "else": {
+                                                "actions": {}
                                             }
                                         }
                                     },
                                     "else": {
-                                        "actions": {}
+                                        "actions": {
+                                            "Rows_for_sum": {
+                                                "type": "Select",
+                                                "runAfter": {},
+                                                "inputs": {
+                                                    "from": "@body('Report_rows')",
+                                                    "select": {
+                                                        "k": "@item()?['Agent key']",
+                                                        "t": "@formatNumber(item()?['Total credits'],'0.##########','en-US')",
+                                                        "n": "@item()?['Agent']",
+                                                        "e": "@item()?['Environment']"
+                                                    }
+                                                }
+                                            },
+                                            "Rows_XML": {
+                                                "type": "Compose",
+                                                "runAfter": {
+                                                    "Rows_for_sum": [
+                                                        "Succeeded"
+                                                    ]
+                                                },
+                                                "inputs": "@xml(json(concat('{\"root\":{\"row\":',string(body('Rows_for_sum')),'}}')))"
+                                            },
+                                            "Agent_keys": {
+                                                "type": "Select",
+                                                "runAfter": {
+                                                    "Rows_XML": [
+                                                        "Succeeded"
+                                                    ]
+                                                },
+                                                "inputs": {
+                                                    "from": "@body('Report_rows')",
+                                                    "select": "@item()?['Agent key']"
+                                                }
+                                            },
+                                            "Distinct_agent_keys": {
+                                                "type": "Compose",
+                                                "runAfter": {
+                                                    "Agent_keys": [
+                                                        "Succeeded"
+                                                    ]
+                                                },
+                                                "inputs": "@union(body('Agent_keys'),body('Agent_keys'))"
+                                            },
+                                            "Agent_totals": {
+                                                "type": "Select",
+                                                "runAfter": {
+                                                    "Distinct_agent_keys": [
+                                                        "Succeeded"
+                                                    ]
+                                                },
+                                                "inputs": {
+                                                    "from": "@outputs('Distinct_agent_keys')",
+                                                    "select": {
+                                                        "Agent key": "@item()",
+                                                        "Agent": "@xpath(outputs('Rows_XML'),concat('string(/root/row[k=\"',item(),'\"][1]/n)'))",
+                                                        "Agent ID": "@first(split(item(),'|'))",
+                                                        "Environment": "@xpath(outputs('Rows_XML'),concat('string(/root/row[k=\"',item(),'\"][1]/e)'))",
+                                                        "Rows": "@xpath(outputs('Rows_XML'),concat('count(/root/row[k=\"',item(),'\"])'))",
+                                                        "Total credits": "@xpath(outputs('Rows_XML'),concat('sum(/root/row[k=\"',item(),'\"]/t)'))"
+                                                    }
+                                                }
+                                            },
+                                            "High_usage_agents": {
+                                                "type": "Query",
+                                                "runAfter": {
+                                                    "Agent_totals": [
+                                                        "Succeeded"
+                                                    ]
+                                                },
+                                                "inputs": {
+                                                    "from": "@body('Agent_totals')",
+                                                    "where": "@greater(item()?['Total credits'],variables('CreditThreshold'))"
+                                                }
+                                            },
+                                            "Any_high_usage_agent": {
+                                                "type": "If",
+                                                "runAfter": {
+                                                    "High_usage_agents": [
+                                                        "Succeeded"
+                                                    ]
+                                                },
+                                                "expression": {
+                                                    "and": [
+                                                        {
+                                                            "greater": [
+                                                                "@length(body('High_usage_agents'))",
+                                                                0
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
+                                                "actions": {
+                                                    "Flagged_agent_keys": {
+                                                        "type": "Select",
+                                                        "runAfter": {},
+                                                        "inputs": {
+                                                            "from": "@body('High_usage_agents')",
+                                                            "select": "@item()?['Agent key']"
+                                                        }
+                                                    },
+                                                    "Agent_display": {
+                                                        "type": "Select",
+                                                        "runAfter": {
+                                                            "Flagged_agent_keys": [
+                                                                "Succeeded"
+                                                            ]
+                                                        },
+                                                        "inputs": {
+                                                            "from": "@reverse(sort(body('High_usage_agents'),'Total credits'))",
+                                                            "select": {
+                                                                "Agent": "@item()?['Agent']",
+                                                                "Agent ID": "@item()?['Agent ID']",
+                                                                "Environment": "@item()?['Environment']",
+                                                                "Report rows": "@formatNumber(item()?['Rows'],'0')",
+                                                                "Total credits": "@formatNumber(item()?['Total credits'],'#,##0.##')"
+                                                            }
+                                                        }
+                                                    },
+                                                    "Breakdown_rows": {
+                                                        "type": "Query",
+                                                        "runAfter": {
+                                                            "Agent_display": [
+                                                                "Succeeded"
+                                                            ]
+                                                        },
+                                                        "inputs": {
+                                                            "from": "@body('Report_rows')",
+                                                            "where": "@contains(body('Flagged_agent_keys'),item()?['Agent key'])"
+                                                        }
+                                                    },
+                                                    "Breakdown_display": {
+                                                        "type": "Select",
+                                                        "runAfter": {
+                                                            "Breakdown_rows": [
+                                                                "Succeeded"
+                                                            ]
+                                                        },
+                                                        "inputs": {
+                                                            "from": "@take(reverse(sort(body('Breakdown_rows'),'Total credits')),50)",
+                                                            "select": {
+                                                                "Agent": "@item()?['Agent']",
+                                                                "Environment": "@item()?['Environment']",
+                                                                "Feature": "@item()?['Feature']",
+                                                                "Channel": "@item()?['Channel']",
+                                                                "Model": "@item()?['Model']",
+                                                                "Total credits": "@formatNumber(item()?['Total credits'],'#,##0.##')"
+                                                            }
+                                                        }
+                                                    },
+                                                    "Create_agent_table": {
+                                                        "type": "Table",
+                                                        "runAfter": {
+                                                            "Breakdown_display": [
+                                                                "Succeeded"
+                                                            ]
+                                                        },
+                                                        "inputs": {
+                                                            "from": "@body('Agent_display')",
+                                                            "format": "HTML"
+                                                        }
+                                                    },
+                                                    "Create_breakdown_table": {
+                                                        "type": "Table",
+                                                        "runAfter": {
+                                                            "Create_agent_table": [
+                                                                "Succeeded"
+                                                            ]
+                                                        },
+                                                        "inputs": {
+                                                            "from": "@body('Breakdown_display')",
+                                                            "format": "HTML"
+                                                        }
+                                                    },
+                                                    "Send_agent_email": {
+                                                        "type": "OpenApiConnection",
+                                                        "runAfter": {
+                                                            "Create_breakdown_table": [
+                                                                "Succeeded"
+                                                            ]
+                                                        },
+                                                        "inputs": {
+                                                            "host": {
+                                                                "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+                                                                "connectionName": "shared_office365",
+                                                                "operationId": "SendEmailV2"
+                                                            },
+                                                            "parameters": {
+                                                                "emailMessage/To": "@parameters('Report Recipients (kolarep_ReportRecipients)')",
+                                                                "emailMessage/Subject": "Copilot Credit report: @{length(body('High_usage_agents'))} agents over @{variables('CreditThreshold')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
+                                                                "emailMessage/Body": "<p>These agents used more than @{variables('CreditThreshold')} Copilot Credits in total from @{variables('StartDate')} to @{variables('EndDate')} (UTC), largest first:</p>@{body('Create_agent_table')}<p>Where the credits went (top @{length(body('Breakdown_display'))} of @{length(body('Breakdown_rows'))} report rows for these agents):</p>@{body('Create_breakdown_table')}",
+                                                                "emailMessage/Importance": "Normal"
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                "else": {
+                                                    "actions": {}
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             },

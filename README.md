@@ -1,13 +1,13 @@
 # Copilot Credit Report (Power Platform solution)
 
 A scheduled Power Automate cloud flow that downloads the **Copilot Credit usage report** with the
-Power Platform for Admins V2 connector, flags report rows above a credit threshold, and emails them as a table.
+Power Platform for Admins V2 connector, flags agents (or report rows) above a credit threshold, and emails them as tables.
 It follows the Power Automate cloud flow steps in Microsoft's tutorial
 [Download Copilot Credit usage reports programmatically (preview)](https://learn.microsoft.com/power-platform/admin/programmability-tutorial-download-copilot-credit-usage-reports).
 
 | | |
 |---|---|
-| Solution | `CopilotCreditReport` (Copilot Credit Report) 1.0.0.1 |
+| Solution | `CopilotCreditReport` (Copilot Credit Report) 1.0.1.0 |
 | Publisher | `kolarep` (prefix `kolarep`) |
 | Flow | Weekly Copilot Credit report: every Monday 08:00 India Standard Time |
 
@@ -21,7 +21,21 @@ It follows the Power Automate cloud flow steps in Microsoft's tutorial
 4. **Check**: stops the run as Failed unless the status is `Succeeded` and a file name is returned.
 5. **Download**: *Download Licensing Report File*. The body arrives either as plain text or as base64 `$content`; both are handled.
 6. **CSV → JSON**: standard actions turn the CSV into the same JSON array the JSON format would return (see below).
-7. **Act**: Parse JSON → Select → Filter rows where BilledCredits + NonBilledCredits > threshold → HTML table → email.
+7. **Act**: Parse JSON → total each row (BilledCredits + NonBilledCredits) → alert by **agent** (default) or by **row** → email.
+
+### Alert level: why per agent is the default
+
+The report has one row per agent × environment × product × feature × channel × model × knowledge source × tool,
+so one agent can have dozens of rows. Checking rows one at a time misses agents whose spend is spread out
+(600 + 600 + 600 = 1,800 credits, but no single row is over 1,000).
+
+| Alert Level | What's compared to Credit Threshold | Email |
+|---|---|---|
+| `Agent` (default) | Each agent's total across all its rows (grouped by agent ID + environment ID) | Flagged agents, largest first, then their top 50 contributing rows (feature, channel, model) |
+| `Row` | Each report row on its own (Microsoft's tutorial behaviour) | Flagged rows, largest first |
+
+The per-agent totals are computed without loops: `union()` gives the distinct agents, and one XPath `sum()` per agent adds
+up its rows. Each row total is written as a plain decimal first, because XPath 1.0 can't read scientific notation such as `1E-05`.
 
 ### How the CSV is converted (no premium connectors, no loops)
 
@@ -43,8 +57,8 @@ so Parse JSON and everything after it is unchanged from the JSON version. A line
 
 | Path | What it is |
 |---|---|
-| `solution/CopilotCreditReport_1_0_0_1.zip` | Unmanaged export: import into a dev environment where you want to keep editing |
-| `solution/CopilotCreditReport_1_0_0_1_managed.zip` | Managed export: import into test or production |
+| `solution/CopilotCreditReport_1_0_1_0.zip` | Unmanaged export: import into a dev environment where you want to keep editing |
+| `solution/CopilotCreditReport_1_0_1_0_managed.zip` | Managed export: import into test or production |
 | `src/CopilotCreditReport/` | The unmanaged zip unpacked, for reading and diffs (not used for import) |
 | `deploymentSettings.json` | Template for environment variable values and connections (for `pac solution import --settings-file`) |
 
@@ -56,7 +70,8 @@ so Parse JSON and everything after it is unchanged from the JSON version. A line
 | Connection reference `new_sharedpowerplatformadminv2_c1c6f` | Power Platform for Admins V2 |
 | Connection reference `demo_Office365Outlook` | Office 365 Outlook |
 | Environment variable `kolarep_ReportRecipients` | Text, **no default**: set it on import. Semicolon-separated addresses |
-| Environment variable `kolarep_CreditThreshold` | Number, default 1000 |
+| Environment variable `kolarep_CreditThreshold` | Number, default 1000. Applied per agent or per row, see Alert Level |
+| Environment variable `kolarep_AlertLevel` | Text, default `Agent`. Set to `Row` for per-row alerts; any other value means Agent |
 | Environment variable `kolarep_ReportLookbackDays` | Number, default 14. The flow keeps it between 1 and 30 (the API's limit) |
 
 The report name, granularity, API version and schedule are intentionally not configurable: the Parse JSON schema
@@ -76,7 +91,7 @@ and column mapping depend on the `FeatureDetailsPerResource` / `Summary` report.
 2. Browse to the zip from `solution/` (managed for test/prod, unmanaged to keep developing) → **Next**.
 3. **Connections**: pick or create a connection for each connector. For Power Platform for Admins V2 use the
    **OAuth Connection** type and sign in with an admin account.
-4. **Environment variables**: enter **Report Recipients**; keep or change the threshold and lookback days.
+4. **Environment variables**: enter **Report Recipients**; keep or change the threshold, lookback days and alert level.
 5. **Import**. Then open the solution, open the flow, and turn it **On** if it isn't already.
 6. To test now: open the flow → **Test** → **Manually**. The first status check waits the service's
    `Retry-After` (about 5 minutes). If no row is over the threshold, no email is sent: set
@@ -87,7 +102,7 @@ and column mapping depend on the `FeatureDetailsPerResource` / `Summary` report.
 ```powershell
 pac auth create --environment "<target environment URL>"
 # Fill ConnectionId values and Report Recipients in deploymentSettings.json first
-pac solution import --path .\solution\CopilotCreditReport_1_0_0_1_managed.zip --settings-file .\deploymentSettings.json --activate-plugins
+pac solution import --path .\solution\CopilotCreditReport_1_0_1_0_managed.zip --settings-file .\deploymentSettings.json --activate-plugins
 ```
 
 ## Troubleshooting

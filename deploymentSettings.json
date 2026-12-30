@@ -1,8 +1,21 @@
 {
   "EnvironmentVariables": [
-    { "SchemaName": "kolarep_ReportRecipients", "Value": "" },
-    { "SchemaName": "kolarep_CreditThreshold", "Value": "1000" },
-    { "SchemaName": "kolarep_ReportLookbackDays", "Value": "14" }
+    {
+      "SchemaName": "kolarep_ReportRecipients",
+      "Value": ""
+    },
+    {
+      "SchemaName": "kolarep_CreditThreshold",
+      "Value": "1000"
+    },
+    {
+      "SchemaName": "kolarep_ReportLookbackDays",
+      "Value": "14"
+    },
+    {
+      "SchemaName": "kolarep_AlertLevel",
+      "Value": "Agent"
+    }
   ],
   "ConnectionReferences": [
     {

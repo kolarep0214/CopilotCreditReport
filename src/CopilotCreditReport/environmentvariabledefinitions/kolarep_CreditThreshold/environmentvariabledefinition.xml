@@ -1,7 +1,7 @@
 <environmentvariabledefinition schemaname="kolarep_CreditThreshold">
   <defaultvalue>1000</defaultvalue>
-  <description default="A report row is flagged when BilledCredits + NonBilledCredits exceeds this value.">
-    <label description="A report row is flagged when BilledCredits + NonBilledCredits exceeds this value." languagecode="1033" />
+  <description default="Alert when credits exceed this value: per agent total (Alert Level = Agent, default) or per report row (Alert Level = Row).">
+    <label description="Alert when credits exceed this value: per agent total (Alert Level = Agent, default) or per report row (Alert Level = Row)." languagecode="1033" />
   </description>
   <displayname default="Credit Threshold">
     <label description="Credit Threshold" languagecode="1033" />

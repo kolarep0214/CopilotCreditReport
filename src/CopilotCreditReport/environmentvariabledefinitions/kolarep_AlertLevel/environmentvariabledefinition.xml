@@ -1,0 +1,14 @@
+<environmentvariabledefinition schemaname="kolarep_AlertLevel">
+  <defaultvalue>Agent</defaultvalue>
+  <description default="Agent (default): add up each agent's report rows and alert when the agent's total exceeds Credit Threshold. Row: alert on individual report rows, as in Microsoft's tutorial.">
+    <label description="Agent (default): add up each agent's report rows and alert when the agent's total exceeds Credit Threshold. Row: alert on individual report rows, as in Microsoft's tutorial." languagecode="1033" />
+  </description>
+  <displayname default="Alert Level">
+    <label description="Alert Level" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.1</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>
