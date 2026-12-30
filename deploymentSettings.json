@@ -15,6 +15,10 @@
     {
       "SchemaName": "kolarep_AlertLevel",
       "Value": "Agent"
+    },
+    {
+      "SchemaName": "kolarep_ThresholdPeriod",
+      "Value": "Window"
     }
   ],
   "ConnectionReferences": [

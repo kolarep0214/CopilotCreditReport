@@ -7,7 +7,7 @@ It follows the Power Automate cloud flow steps in Microsoft's tutorial
 
 | | |
 |---|---|
-| Solution | `CopilotCreditReport` (Copilot Credit Report) 1.0.1.0 |
+| Solution | `CopilotCreditReport` (Copilot Credit Report) 1.0.2.0 |
 | Publisher | `kolarep` (prefix `kolarep`) |
 | Flow | Weekly Copilot Credit report: every Monday 08:00 India Standard Time |
 
@@ -53,12 +53,23 @@ up its rows. Each row total is written as a plain decimal first, because XPath 1
 The connector's CSV headers are the same case-sensitive names as the JSON properties (`ResourceName`, `BilledCredits`, ...),
 so Parse JSON and everything after it is unchanged from the JSON version. A line break inside a quoted value becomes a space.
 
+### Threshold period: total or per day
+
+| Threshold Period | Credits needed to alert (threshold 1000, 14 days) | Use when |
+|---|---|---|
+| `Window` (default) | 1,000 over the whole period | You think in "credits per report", as Microsoft's tutorial does |
+| `Day` | 1,000 × 14 = 14,000 over the period | You want alerts to stay equally strict if Report Lookback Days changes |
+
+`Window` is the default so that upgrading doesn't change what an existing threshold means. In `Day` mode the email
+shows the calculation, for example *14,000 (1,000 per day x 14 days)*. To match the default behaviour at 14 days, a
+per-day threshold of about 71 is equivalent.
+
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `solution/CopilotCreditReport_1_0_1_0.zip` | Unmanaged export: import into a dev environment where you want to keep editing |
-| `solution/CopilotCreditReport_1_0_1_0_managed.zip` | Managed export: import into test or production |
+| `solution/CopilotCreditReport_1_0_2_0.zip` | Unmanaged export: import into a dev environment where you want to keep editing |
+| `solution/CopilotCreditReport_1_0_2_0_managed.zip` | Managed export: import into test or production |
 | `src/CopilotCreditReport/` | The unmanaged zip unpacked, for reading and diffs (not used for import) |
 | `deploymentSettings.json` | Template for environment variable values and connections (for `pac solution import --settings-file`) |
 
@@ -71,6 +82,7 @@ so Parse JSON and everything after it is unchanged from the JSON version. A line
 | Connection reference `demo_Office365Outlook` | Office 365 Outlook |
 | Environment variable `kolarep_ReportRecipients` | Text, **no default**: set it on import. Semicolon-separated addresses |
 | Environment variable `kolarep_CreditThreshold` | Number, default 1000. Applied per agent or per row, see Alert Level |
+| Environment variable `kolarep_ThresholdPeriod` | Text, default `Window`. `Day` makes Credit Threshold a per-day rate (see below) |
 | Environment variable `kolarep_AlertLevel` | Text, default `Agent`. Set to `Row` for per-row alerts; any other value means Agent |
 | Environment variable `kolarep_ReportLookbackDays` | Number, default 14. The flow keeps it between 1 and 30 (the API's limit) |
 
@@ -91,7 +103,7 @@ and column mapping depend on the `FeatureDetailsPerResource` / `Summary` report.
 2. Browse to the zip from `solution/` (managed for test/prod, unmanaged to keep developing) → **Next**.
 3. **Connections**: pick or create a connection for each connector. For Power Platform for Admins V2 use the
    **OAuth Connection** type and sign in with an admin account.
-4. **Environment variables**: enter **Report Recipients**; keep or change the threshold, lookback days and alert level.
+4. **Environment variables**: enter **Report Recipients**; keep or change the threshold, threshold period, lookback days and alert level.
 5. **Import**. Then open the solution, open the flow, and turn it **On** if it isn't already.
 6. To test now: open the flow → **Test** → **Manually**. The first status check waits the service's
    `Retry-After` (about 5 minutes). If no row is over the threshold, no email is sent: set
@@ -102,7 +114,7 @@ and column mapping depend on the `FeatureDetailsPerResource` / `Summary` report.
 ```powershell
 pac auth create --environment "<target environment URL>"
 # Fill ConnectionId values and Report Recipients in deploymentSettings.json first
-pac solution import --path .\solution\CopilotCreditReport_1_0_1_0_managed.zip --settings-file .\deploymentSettings.json --activate-plugins
+pac solution import --path .\solution\CopilotCreditReport_1_0_2_0_managed.zip --settings-file .\deploymentSettings.json --activate-plugins
 ```
 
 ## Troubleshooting

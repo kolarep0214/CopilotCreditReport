@@ -63,6 +63,14 @@
                         "schemaName": "kolarep_AlertLevel",
                         "description": "Agent (default) or Row"
                     }
+                },
+                "Threshold Period (kolarep_ThresholdPeriod)": {
+                    "defaultValue": "Window",
+                    "type": "String",
+                    "metadata": {
+                        "schemaName": "kolarep_ThresholdPeriod",
+                        "description": "Window (default) or Day"
+                    }
                 }
             },
             "triggers": {
@@ -129,7 +137,7 @@
                             {
                                 "name": "CreditThreshold",
                                 "type": "float",
-                                "value": "@float(parameters('Credit Threshold (kolarep_CreditThreshold)'))"
+                                "value": "@mul(float(parameters('Credit Threshold (kolarep_CreditThreshold)')),if(equals(toLower(trim(string(parameters('Threshold Period (kolarep_ThresholdPeriod)')))),'day'),max(1,min(30,int(parameters('Report Lookback Days (kolarep_ReportLookbackDays)')))),1))"
                             }
                         ]
                     }
@@ -600,8 +608,8 @@
                                                         },
                                                         "parameters": {
                                                             "emailMessage/To": "@parameters('Report Recipients (kolarep_ReportRecipients)')",
-                                                            "emailMessage/Subject": "Copilot Credit report: @{length(body('High_usage_rows'))} report rows over @{variables('CreditThreshold')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
-                                                            "emailMessage/Body": "<p>These report rows each exceeded @{variables('CreditThreshold')} Copilot Credits from @{variables('StartDate')} to @{variables('EndDate')} (UTC), largest first:</p>@{body('Create_row_table')}",
+                                                            "emailMessage/Subject": "Copilot Credit report: @{length(body('High_usage_rows'))} report rows over @{variables('ThresholdLabel')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
+                                                            "emailMessage/Body": "<p>These report rows each exceeded @{variables('ThresholdLabel')} Copilot Credits from @{variables('StartDate')} to @{variables('EndDate')} (UTC), largest first:</p>@{body('Create_row_table')}",
                                                             "emailMessage/Importance": "Normal"
                                                         }
                                                     }
@@ -802,8 +810,8 @@
                                                             },
                                                             "parameters": {
                                                                 "emailMessage/To": "@parameters('Report Recipients (kolarep_ReportRecipients)')",
-                                                                "emailMessage/Subject": "Copilot Credit report: @{length(body('High_usage_agents'))} agents over @{variables('CreditThreshold')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
-                                                                "emailMessage/Body": "<p>These agents used more than @{variables('CreditThreshold')} Copilot Credits in total from @{variables('StartDate')} to @{variables('EndDate')} (UTC), largest first:</p>@{body('Create_agent_table')}<p>Where the credits went (top @{length(body('Breakdown_display'))} of @{length(body('Breakdown_rows'))} report rows for these agents):</p>@{body('Create_breakdown_table')}",
+                                                                "emailMessage/Subject": "Copilot Credit report: @{length(body('High_usage_agents'))} agents over @{variables('ThresholdLabel')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
+                                                                "emailMessage/Body": "<p>These agents used more than @{variables('ThresholdLabel')} Copilot Credits in total from @{variables('StartDate')} to @{variables('EndDate')} (UTC), largest first:</p>@{body('Create_agent_table')}<p>Where the credits went (top @{length(body('Breakdown_display'))} of @{length(body('Breakdown_rows'))} report rows for these agents):</p>@{body('Create_breakdown_table')}",
                                                                 "emailMessage/Importance": "Normal"
                                                             }
                                                         }
@@ -851,7 +859,7 @@
                 "Initialize_ReportCsv": {
                     "type": "InitializeVariable",
                     "runAfter": {
-                        "Initialize_CreditThreshold": [
+                        "Initialize_ThresholdLabel": [
                             "Succeeded"
                         ]
                     },
@@ -969,6 +977,23 @@
                     },
                     "else": {
                         "actions": {}
+                    }
+                },
+                "Initialize_ThresholdLabel": {
+                    "type": "InitializeVariable",
+                    "runAfter": {
+                        "Initialize_CreditThreshold": [
+                            "Succeeded"
+                        ]
+                    },
+                    "inputs": {
+                        "variables": [
+                            {
+                                "name": "ThresholdLabel",
+                                "type": "string",
+                                "value": "@if(equals(toLower(trim(string(parameters('Threshold Period (kolarep_ThresholdPeriod)')))),'day'),concat(formatNumber(variables('CreditThreshold'),'#,##0.##'),' (',formatNumber(float(parameters('Credit Threshold (kolarep_CreditThreshold)')),'#,##0.##'),' per day x ',string(max(1,min(30,int(parameters('Report Lookback Days (kolarep_ReportLookbackDays)'))))),' days)'),formatNumber(variables('CreditThreshold'),'#,##0.##'))"
+                            }
+                        ]
                     }
                 }
             },

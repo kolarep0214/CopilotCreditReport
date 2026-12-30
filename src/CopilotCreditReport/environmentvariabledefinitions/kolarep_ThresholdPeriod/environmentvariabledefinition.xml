@@ -1,0 +1,14 @@
+<environmentvariabledefinition schemaname="kolarep_ThresholdPeriod">
+  <defaultvalue>Window</defaultvalue>
+  <description default="Window (default): Credit Threshold applies to the whole report period. Day: Credit Threshold is credits per day and is multiplied by Report Lookback Days, so alerts stay equally strict when the period changes.">
+    <label description="Window (default): Credit Threshold applies to the whole report period. Day: Credit Threshold is credits per day and is multiplied by Report Lookback Days, so alerts stay equally strict when the period changes." languagecode="1033" />
+  </description>
+  <displayname default="Threshold Period">
+    <label description="Threshold Period" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.1.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000000</type>
+</environmentvariabledefinition>
