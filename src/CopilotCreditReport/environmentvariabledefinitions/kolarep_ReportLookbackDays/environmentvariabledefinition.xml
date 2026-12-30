@@ -1,0 +1,14 @@
+<environmentvariabledefinition schemaname="kolarep_ReportLookbackDays">
+  <defaultvalue>14</defaultvalue>
+  <description default="Number of complete UTC days (ending yesterday) to report on. The API allows at most 30; higher values are capped.">
+    <label description="Number of complete UTC days (ending yesterday) to report on. The API allows at most 30; higher values are capped." languagecode="1033" />
+  </description>
+  <displayname default="Report Lookback Days">
+    <label description="Report Lookback Days" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000001</type>
+</environmentvariabledefinition>

@@ -1,0 +1,19 @@
+{
+  "EnvironmentVariables": [
+    { "SchemaName": "kolarep_ReportRecipients", "Value": "" },
+    { "SchemaName": "kolarep_CreditThreshold", "Value": "1000" },
+    { "SchemaName": "kolarep_ReportLookbackDays", "Value": "14" }
+  ],
+  "ConnectionReferences": [
+    {
+      "LogicalName": "new_sharedpowerplatformadminv2_c1c6f",
+      "ConnectionId": "",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_powerplatformadminv2"
+    },
+    {
+      "LogicalName": "demo_Office365Outlook",
+      "ConnectionId": "",
+      "ConnectorId": "/providers/Microsoft.PowerApps/apis/shared_office365"
+    }
+  ]
+}

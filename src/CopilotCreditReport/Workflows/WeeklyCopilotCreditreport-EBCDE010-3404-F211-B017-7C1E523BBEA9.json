@@ -1,0 +1,513 @@
+{
+    "properties": {
+        "connectionReferences": {
+            "shared_powerplatformadminv2": {
+                "runtimeSource": "embedded",
+                "connection": {
+                    "connectionReferenceLogicalName": "new_sharedpowerplatformadminv2_c1c6f"
+                },
+                "api": {
+                    "name": "shared_powerplatformadminv2"
+                }
+            },
+            "shared_office365": {
+                "runtimeSource": "embedded",
+                "connection": {
+                    "connectionReferenceLogicalName": "demo_Office365Outlook"
+                },
+                "api": {
+                    "name": "shared_office365"
+                }
+            }
+        },
+        "definition": {
+            "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+            "contentVersion": "1.0.0.0",
+            "parameters": {
+                "$connections": {
+                    "defaultValue": {},
+                    "type": "Object"
+                },
+                "$authentication": {
+                    "defaultValue": {},
+                    "type": "SecureObject"
+                },
+                "Report Recipients (kolarep_ReportRecipients)": {
+                    "defaultValue": "",
+                    "type": "String",
+                    "metadata": {
+                        "schemaName": "kolarep_ReportRecipients",
+                        "description": "Recipients of the high-usage report"
+                    }
+                },
+                "Credit Threshold (kolarep_CreditThreshold)": {
+                    "defaultValue": 1000,
+                    "type": "Float",
+                    "metadata": {
+                        "schemaName": "kolarep_CreditThreshold",
+                        "description": "Per-row credit threshold"
+                    }
+                },
+                "Report Lookback Days (kolarep_ReportLookbackDays)": {
+                    "defaultValue": 14,
+                    "type": "Float",
+                    "metadata": {
+                        "schemaName": "kolarep_ReportLookbackDays",
+                        "description": "Days to report on (1-30)"
+                    }
+                }
+            },
+            "triggers": {
+                "Recurrence": {
+                    "type": "Recurrence",
+                    "recurrence": {
+                        "frequency": "Week",
+                        "interval": 1,
+                        "timeZone": "India Standard Time",
+                        "schedule": {
+                            "weekDays": [
+                                "Monday"
+                            ],
+                            "hours": [
+                                "8"
+                            ],
+                            "minutes": [
+                                0
+                            ]
+                        }
+                    }
+                }
+            },
+            "actions": {
+                "Initialize_StartDate": {
+                    "type": "InitializeVariable",
+                    "runAfter": {},
+                    "inputs": {
+                        "variables": [
+                            {
+                                "name": "StartDate",
+                                "type": "string",
+                                "value": "@formatDateTime(addDays(utcNow(),mul(-1,max(1,min(30,int(parameters('Report Lookback Days (kolarep_ReportLookbackDays)')))))),'yyyy-MM-dd')"
+                            }
+                        ]
+                    }
+                },
+                "Initialize_EndDate": {
+                    "type": "InitializeVariable",
+                    "runAfter": {
+                        "Initialize_StartDate": [
+                            "Succeeded"
+                        ]
+                    },
+                    "inputs": {
+                        "variables": [
+                            {
+                                "name": "EndDate",
+                                "type": "string",
+                                "value": "@formatDateTime(addDays(utcNow(),-1),'yyyy-MM-dd')"
+                            }
+                        ]
+                    }
+                },
+                "Initialize_CreditThreshold": {
+                    "type": "InitializeVariable",
+                    "runAfter": {
+                        "Initialize_EndDate": [
+                            "Succeeded"
+                        ]
+                    },
+                    "inputs": {
+                        "variables": [
+                            {
+                                "name": "CreditThreshold",
+                                "type": "float",
+                                "value": "@float(parameters('Credit Threshold (kolarep_CreditThreshold)'))"
+                            }
+                        ]
+                    }
+                },
+                "Generate_Licensing_Report": {
+                    "type": "OpenApiConnection",
+                    "runAfter": {
+                        "Initialize_CreditThreshold": [
+                            "Succeeded"
+                        ]
+                    },
+                    "operationOptions": "DisableAsyncPattern",
+                    "inputs": {
+                        "host": {
+                            "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerplatformadminv2",
+                            "connectionName": "shared_powerplatformadminv2",
+                            "operationId": "GenerateLicensingReport"
+                        },
+                        "parameters": {
+                            "ReportName": "FeatureDetailsPerResource",
+                            "api-version": "2024-10-01",
+                            "body/startDate": "@variables('StartDate')",
+                            "body/endDate": "@variables('EndDate')",
+                            "body/granularity": "Summary",
+                            "body/format": "json"
+                        }
+                    }
+                },
+                "Report_operation_URL": {
+                    "type": "Compose",
+                    "runAfter": {
+                        "Generate_Licensing_Report": [
+                            "Succeeded"
+                        ]
+                    },
+                    "inputs": "@coalesce(outputs('Generate_Licensing_Report')?['headers']?['Location'],outputs('Generate_Licensing_Report')?['headers']?['location'])"
+                },
+                "Report_operation_ID": {
+                    "type": "Compose",
+                    "runAfter": {
+                        "Report_operation_URL": [
+                            "Succeeded"
+                        ]
+                    },
+                    "inputs": "@last(split(uriPath(outputs('Report_operation_URL')),'/'))"
+                },
+                "Initial_report_wait": {
+                    "type": "Wait",
+                    "runAfter": {
+                        "Report_operation_ID": [
+                            "Succeeded"
+                        ]
+                    },
+                    "inputs": {
+                        "interval": {
+                            "count": "@int(coalesce(outputs('Generate_Licensing_Report')?['headers']?['Retry-After'],outputs('Generate_Licensing_Report')?['headers']?['retry-after']))",
+                            "unit": "Second"
+                        }
+                    }
+                },
+                "Do_until_report_ready": {
+                    "type": "Until",
+                    "runAfter": {
+                        "Initial_report_wait": [
+                            "Succeeded"
+                        ]
+                    },
+                    "expression": "@not(equals(body('Feature_Poll_Status')?['status'],'Running'))",
+                    "limit": {
+                        "count": 120,
+                        "timeout": "PT2H"
+                    },
+                    "actions": {
+                        "Feature_Poll_Status": {
+                            "type": "OpenApiConnection",
+                            "runAfter": {},
+                            "inputs": {
+                                "host": {
+                                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerplatformadminv2",
+                                    "connectionName": "shared_powerplatformadminv2",
+                                    "operationId": "GetLicensingReportOperation"
+                                },
+                                "parameters": {
+                                    "ReportName": "FeatureDetailsPerResource",
+                                    "OperationId": "@outputs('Report_operation_ID')",
+                                    "api-version": "2024-10-01"
+                                }
+                            }
+                        },
+                        "Feature_Wait_If_Running": {
+                            "type": "If",
+                            "runAfter": {
+                                "Feature_Poll_Status": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "expression": {
+                                "and": [
+                                    {
+                                        "equals": [
+                                            "@body('Feature_Poll_Status')?['status']",
+                                            "Running"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "actions": {
+                                "Feature_Poll_Delay": {
+                                    "type": "Wait",
+                                    "runAfter": {},
+                                    "inputs": {
+                                        "interval": {
+                                            "count": "@int(coalesce(outputs('Feature_Poll_Status')?['headers']?['Retry-After'],outputs('Feature_Poll_Status')?['headers']?['retry-after']))",
+                                            "unit": "Second"
+                                        }
+                                    }
+                                }
+                            },
+                            "else": {
+                                "actions": {}
+                            }
+                        }
+                    }
+                },
+                "Check_report_succeeded": {
+                    "type": "If",
+                    "runAfter": {
+                        "Do_until_report_ready": [
+                            "Succeeded"
+                        ]
+                    },
+                    "expression": {
+                        "and": [
+                            {
+                                "equals": [
+                                    "@and(equals(body('Feature_Poll_Status')?['status'],'Succeeded'),not(empty(body('Feature_Poll_Status')?['fileName'])))",
+                                    true
+                                ]
+                            }
+                        ]
+                    },
+                    "actions": {
+                        "Download_Licensing_Report_File": {
+                            "type": "OpenApiConnection",
+                            "runAfter": {},
+                            "inputs": {
+                                "host": {
+                                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_powerplatformadminv2",
+                                    "connectionName": "shared_powerplatformadminv2",
+                                    "operationId": "DownloadLicensingReportFile"
+                                },
+                                "parameters": {
+                                    "ReportName": "FeatureDetailsPerResource",
+                                    "FileName": "@body('Feature_Poll_Status')?['fileName']",
+                                    "api-version": "2024-10-01"
+                                }
+                            }
+                        },
+                        "Parse_report_JSON": {
+                            "type": "ParseJson",
+                            "runAfter": {
+                                "Download_Licensing_Report_File": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "inputs": {
+                                "content": "@body('Download_Licensing_Report_File')",
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "required": [
+                                            "BilledCredits",
+                                            "NonBilledCredits"
+                                        ],
+                                        "properties": {
+                                            "ConsumptionDate": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "BillingPlatform": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "EnvironmentID": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "EnvironmentName": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "EnvironmentType": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "ResourceID": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "ResourceName": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "ResourceType": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "Product": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "HarnessType": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "ScenarioName": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "Feature": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "Channel": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "KnowledgeSources": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "ToolUsed": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "LLMModel": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ]
+                                            },
+                                            "BilledCredits": {
+                                                "type": "number"
+                                            },
+                                            "NonBilledCredits": {
+                                                "type": "number"
+                                            }
+                                        },
+                                        "additionalProperties": true
+                                    }
+                                }
+                            }
+                        },
+                        "Report_rows": {
+                            "type": "Select",
+                            "runAfter": {
+                                "Parse_report_JSON": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "inputs": {
+                                "from": "@body('Parse_report_JSON')",
+                                "select": {
+                                    "Agent": "@if(empty(item()?['ResourceName']),coalesce(item()?['ResourceID'],''),item()?['ResourceName'])",
+                                    "Agent ID": "@coalesce(item()?['ResourceID'],'')",
+                                    "Environment": "@if(empty(item()?['EnvironmentName']),coalesce(item()?['EnvironmentID'],''),item()?['EnvironmentName'])",
+                                    "Feature": "@coalesce(item()?['Feature'],'')",
+                                    "Total credits": "@add(item()?['BilledCredits'],item()?['NonBilledCredits'])"
+                                }
+                            }
+                        },
+                        "High_usage_rows": {
+                            "type": "Query",
+                            "runAfter": {
+                                "Report_rows": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "inputs": {
+                                "from": "@body('Report_rows')",
+                                "where": "@greater(item()?['Total credits'], variables('CreditThreshold'))"
+                            }
+                        },
+                        "Any_high_usage": {
+                            "type": "If",
+                            "runAfter": {
+                                "High_usage_rows": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "expression": {
+                                "and": [
+                                    {
+                                        "greater": [
+                                            "@length(body('High_usage_rows'))",
+                                            0
+                                        ]
+                                    }
+                                ]
+                            },
+                            "actions": {
+                                "Create_HTML_table": {
+                                    "type": "Table",
+                                    "runAfter": {},
+                                    "inputs": {
+                                        "from": "@body('High_usage_rows')",
+                                        "format": "HTML"
+                                    }
+                                },
+                                "Send_an_email_(V2)": {
+                                    "type": "OpenApiConnection",
+                                    "runAfter": {
+                                        "Create_HTML_table": [
+                                            "Succeeded"
+                                        ]
+                                    },
+                                    "inputs": {
+                                        "host": {
+                                            "apiId": "/providers/Microsoft.PowerApps/apis/shared_office365",
+                                            "connectionName": "shared_office365",
+                                            "operationId": "SendEmailV2"
+                                        },
+                                        "parameters": {
+                                            "emailMessage/To": "@parameters('Report Recipients (kolarep_ReportRecipients)')",
+                                            "emailMessage/Subject": "Copilot Credit report: agents over @{variables('CreditThreshold')} credits (@{variables('StartDate')} to @{variables('EndDate')})",
+                                            "emailMessage/Body": "<p>These report rows exceeded @{variables('CreditThreshold')} Copilot Credits between @{variables('StartDate')} and @{variables('EndDate')} (UTC):</p>@{body('Create_HTML_table')}",
+                                            "emailMessage/Importance": "Normal"
+                                        }
+                                    }
+                                }
+                            },
+                            "else": {
+                                "actions": {}
+                            }
+                        }
+                    },
+                    "else": {
+                        "actions": {
+                            "Terminate_report_failed": {
+                                "type": "Terminate",
+                                "runAfter": {},
+                                "inputs": {
+                                    "runStatus": "Failed",
+                                    "runError": {
+                                        "message": "@{if(empty(body('Feature_Poll_Status')?['error']),concat('Report generation did not return Succeeded with a file name. Status: ',string(body('Feature_Poll_Status')?['status'])),string(body('Feature_Poll_Status')?['error']))}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "outputs": {}
+        },
+        "templateName": null
+    },
+    "schemaVersion": "1.0.0.0"
+}

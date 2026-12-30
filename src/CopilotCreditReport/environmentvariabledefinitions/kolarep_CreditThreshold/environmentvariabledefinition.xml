@@ -1,0 +1,14 @@
+<environmentvariabledefinition schemaname="kolarep_CreditThreshold">
+  <defaultvalue>1000</defaultvalue>
+  <description default="A report row is flagged when BilledCredits + NonBilledCredits exceeds this value.">
+    <label description="A report row is flagged when BilledCredits + NonBilledCredits exceeds this value." languagecode="1033" />
+  </description>
+  <displayname default="Credit Threshold">
+    <label description="Credit Threshold" languagecode="1033" />
+  </displayname>
+  <introducedversion>1.0.0.0</introducedversion>
+  <iscustomizable>1</iscustomizable>
+  <isrequired>0</isrequired>
+  <secretstore>0</secretstore>
+  <type>100000001</type>
+</environmentvariabledefinition>
